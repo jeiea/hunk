@@ -213,6 +213,7 @@ export function toInternalVcsPatchResult(result: ExtensionVcsPatchResult): VcsPa
     sourceLabel: result.sourceLabel,
     title: result.title,
     patchText: result.patchText,
+    resolveEditorRoot: result.resolveEditorRoot,
     review:
       result.review === undefined ? undefined : validateExtensionReviewDescriptor(result.review),
     untrackedPaths: result.untrackedPaths,

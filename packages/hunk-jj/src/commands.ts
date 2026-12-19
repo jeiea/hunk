@@ -359,6 +359,40 @@ export function resolveJjRangeEndpoints(
   return { newCommitId: toCommitIds[0]!, oldCommitIds: [fromCommitIds[0]!] };
 }
 
+/** Read aggregate review tips and the patch at the same operation, even if a bookmark moves. */
+export async function resolveJjAggregateReview(
+  input: JjBackedInput,
+  revset: string,
+  options: Omit<RunJjTextOptions, "input" | "args">,
+) {
+  const operation = (
+    await runJjTextAsync({
+      input,
+      args: ["--ignore-working-copy", "op", "log", "--no-graph", "--limit", "1", "-T", "self.id()"],
+      ...options,
+    })
+  ).trim();
+  if (!/^[a-f0-9]+$/.test(operation)) throw new Error("Jujutsu returned an invalid operation ID.");
+
+  const operationArgs = ["--at-operation", operation];
+  const heads = parseJjCommitIds(
+    await runJjTextAsync({
+      input,
+      args: [
+        ...operationArgs,
+        "log",
+        "--no-graph",
+        "-r",
+        `heads(${revset})`,
+        "-T",
+        JjCommitIdTemplate,
+      ],
+      ...options,
+    }),
+  );
+  return { heads, operationArgs };
+}
+
 /** Resolve immutable JJ endpoints without blocking renderer input. */
 export async function resolveJjDiffEndpointsAsync(
   input: JjBackedInput,
@@ -368,7 +402,7 @@ export async function resolveJjDiffEndpointsAsync(
   const commitIds = parseJjCommitIds(
     await runJjTextAsync({
       input,
-      args: ["log", "--no-graph", "-r", revset, "-T", JjCommitIdTemplate],
+      args: ["log", "--no-graph", "--limit", "2", "-r", revset, "-T", JjCommitIdTemplate],
       ...options,
     }),
   );

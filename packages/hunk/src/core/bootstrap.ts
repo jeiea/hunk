@@ -18,7 +18,7 @@ import type { UserKeyBinding } from "./run/config";
 import type { WheelScrollLines } from "./run/wheelScrollLines";
 import type { StartupNotice } from "./process/startupNotice";
 import type { TerminalThemeMode } from "./theme/detection";
-import type { VcsCatalog } from "./vcs/types";
+import type { VcsCatalog, VcsPatchResult } from "./vcs/types";
 
 /** Where a review was loaded from, retained so the session can reload and watch it. */
 export interface ReloadContext {
@@ -58,6 +58,8 @@ export interface AppBootstrap<ExtensionState = unknown> {
   initialCopyDecorations?: boolean;
   initialCursorLine?: CursorLine;
   startupNotices?: readonly StartupNotice[];
+  /** Resolve editor requests against the revision that produced this review. */
+  resolveEditorRoot?: VcsPatchResult["resolveEditorRoot"];
   /** Validated metadata describing the review source. */
   review?: ExtensionReviewDescriptor;
   /** Internal provenance used to preserve caller context or recompute provider context on reload. */

@@ -516,7 +516,7 @@ export function runGitText(options: RunGitTextOptions) {
 }
 
 /** Run one Git command asynchronously so embedded review preparation remains cancellable. */
-async function runGitCommandAsync({
+export async function runGitCommandAsync({
   input,
   args,
   cwd = process.cwd(),

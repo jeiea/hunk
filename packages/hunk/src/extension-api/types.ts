@@ -21,7 +21,7 @@
  * Extensions can branch on `hunk.apiVersion` so a newer Hunk can keep loading
  * older extensions without guessing at their expectations.
  */
-export const HUNK_EXTENSION_API_VERSION = 33;
+export const HUNK_EXTENSION_API_VERSION = 34;
 export type HunkExtensionApiVersion = typeof HUNK_EXTENSION_API_VERSION;
 
 export type ExtensionNotifyType = "info" | "warning" | "error";
@@ -1216,6 +1216,12 @@ export interface ExtensionVcsPatchResult {
   sourceLabel: string;
   title: string;
   patchText: string;
+  /**
+   * Find the absolute working-copy root where the selected repo-relative file
+   * includes the reviewed revision. Return null to ask before using repoRoot.
+   * Omit for live working-copy reviews. Added in extension API version 34.
+   */
+  resolveEditorRoot?: (path: string, signal: AbortSignal) => Promise<string | null>;
   /** Commit or comparison context shown above revision-backed reviews. */
   review?: ExtensionReviewDescriptor;
   /**

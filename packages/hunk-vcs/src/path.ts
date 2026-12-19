@@ -45,6 +45,39 @@ export function resolveCanonicalPath(path: string) {
   }
 }
 
+/** Prefer the current copy, then the nearest containing revision, breaking ties by root. */
+export async function findEditorRoot<Copy extends { root: string }>(
+  repoRoot: string,
+  path: string,
+  copies: Copy[],
+  distance: (copy: Copy, current: boolean) => Promise<number | null>,
+) {
+  const current = resolveCanonicalPath(repoRoot);
+  const candidates = copies.map((copy) => ({
+    ...copy,
+    root: resolveCanonicalPath(normalizePathForOS(copy.root)),
+  }));
+  candidates.sort((a, b) => {
+    if (a.root === b.root) return 0;
+    if (a.root === current) return -1;
+    if (b.root === current) return 1;
+    return a.root < b.root ? -1 : 1;
+  });
+
+  let closest: string | null = null;
+  let best = Infinity;
+  for (const copy of candidates) {
+    const { root } = copy;
+    if (!fs.statSync(resolve(root, path), { throwIfNoEntry: false })?.isFile()) continue;
+    const count = await distance(copy, root === current);
+    if (count === null || count >= best) continue;
+    if (root === current || count === 0) return root;
+    closest = root;
+    best = count;
+  }
+  return closest;
+}
+
 /** Normalize compatibility-layer paths into native paths for the current OS. */
 export function normalizePathForOS(path: string, platform = process.platform) {
   switch (platform) {

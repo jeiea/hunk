@@ -48,6 +48,8 @@ Hunk navigation stays review-wide: hunk and file shortcuts move through the same
 | `F10`           | Open menus                                       |
 | `q`             | Quit                                             |
 
+When reviewing a Git or jj revision, `e` looks for the selected file in a working copy whose history contains that revision (the end revision for a comparison). Hunk prefers the current copy, then the linked copy with the fewest intervening commits, breaking ties by path. If none qualifies, Hunk asks before opening the current copy. Later edits or reverts can still change the file and its line numbers.
+
 Hunk may offer to save view changes on quit. Saving writes personal preferences globally unless the repository already has a `.hunk/config.toml`.
 
 ## Select, copy, and annotate

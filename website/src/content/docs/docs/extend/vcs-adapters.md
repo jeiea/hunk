@@ -40,14 +40,17 @@ The ids Hunk ships with — `git`, `jj`, and `sl` — are reserved. An adapter t
 
 A `load` result is patch text plus how to label it. Everything else on it is optional, and each optional field buys one thing:
 
-| Field            | What it adds                                                      |
-| ---------------- | ----------------------------------------------------------------- |
-| `untrackedPaths` | files your VCS calls unknown, synthesized into added-file diffs   |
-| `readFileSource` | exact whole-file contents, for context expansion and highlighting |
-| `readFileBytes`  | exact file bytes, binary files included, for byte-based previews  |
-| `extraFiles`     | files reviewed outside the patch, including skipped placeholders  |
+| Field               | What it adds                                                      |
+| ------------------- | ----------------------------------------------------------------- |
+| `untrackedPaths`    | files your VCS calls unknown, synthesized into added-file diffs   |
+| `readFileSource`    | exact whole-file contents, for context expansion and highlighting |
+| `readFileBytes`     | exact file bytes, binary files included, for byte-based previews  |
+| `resolveEditorRoot` | target working copy for opening a reviewed file in `$EDITOR`      |
+| `extraFiles`        | files reviewed outside the patch, including skipped placeholders  |
 
-`untrackedPaths` is the shorthand: list the repo-root-relative paths your VCS reports as unknown and Hunk synthesizes the added-file diffs for you, skipping binaries and files too large to render. Honor `input.options.excludeUntracked` when you do, so `--exclude-untracked` still means what it says. The other two are covered below.
+`untrackedPaths` is the shorthand: list the repo-root-relative paths your VCS reports as unknown and Hunk synthesizes the added-file diffs for you, skipping binaries and files too large to render. Honor `input.options.excludeUntracked` when you do, so `--exclude-untracked` still means what it says.
+
+`resolveEditorRoot(path, signal)` (API 34) receives a repository-relative path at edit time. Return a promise for the absolute working-copy root containing the reviewed revision and file, preferring the current copy. Return `null` to ask before opening in `repoRoot`. Honor cancellation on reload.
 
 ## Detection order
 

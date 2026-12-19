@@ -336,6 +336,7 @@ export default function (hunk: HunkExtensionAPI) {
             title: "Mercurial working copy",
             patchText: "",
             untrackedPaths: [],
+            resolveEditorRoot: async (path, signal) => signal.aborted || !path ? null : ctx.cwd,
             readFileSource: async ({ path, side }) =>
               side === "old"
                 ? null

@@ -1,5 +1,6 @@
 import type {
   ExtensionReviewDescriptor,
+  ExtensionVcsPatchResult,
   ExtensionVcsStatusCapability,
   ExtensionVcsHistoryCommit,
   ExtensionVcsHistoryInput,
@@ -85,6 +86,7 @@ export interface VcsPatchResult {
   sourceLabel: string;
   title: string;
   patchText: string;
+  resolveEditorRoot?: ExtensionVcsPatchResult["resolveEditorRoot"];
   /** Validated provider-neutral context for a revision-backed review. */
   review?: ExtensionReviewDescriptor;
   /** Repo-root-relative untracked paths Hunk synthesizes into added-file diffs. */

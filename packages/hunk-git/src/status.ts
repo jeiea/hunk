@@ -142,6 +142,7 @@ export function parseGitStatus(text: string) {
 
 export interface GitStatusWorktreeRecord {
   path: string;
+  head?: string;
   branch?: string;
   detached: boolean;
   bare: boolean;
@@ -173,7 +174,8 @@ export function parseGitStatusWorktrees(text: string): GitStatusWorktreeRecord[]
       else if (key === "bare") current.bare = true;
       else if (key === "locked") current.locked = value;
       else if (key === "prunable") current.prunable = value;
-      else if (key !== "HEAD") throw new Error("Git returned unsupported worktree metadata.");
+      else if (key === "HEAD") current.head = value;
+      else throw new Error("Git returned unsupported worktree metadata.");
     }
   }
   return result;

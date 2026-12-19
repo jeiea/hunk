@@ -7,8 +7,10 @@ import {
   resolveJjDiffEndpointsAsync,
   resolveJjRangeEndpointsAsync,
   resolveJjRepoRootAsync,
+  resolveJjAggregateReview,
   runJjText,
   runJjTextAsync,
+  type JjBackedInput,
   type JjDiffEndpoints,
 } from "./commands";
 import {
@@ -18,8 +20,13 @@ import {
   planJjHistoryRangeReview,
 } from "./history";
 import { readJjFileBytes, readJjFileSource, type JjFileSourceSpec } from "./source";
+import { findEditorRoot } from "@hunk/vcs/path";
 import { describeDiffRange } from "@hunk/vcs/diff-target";
-import { commitReviewInfo, comparisonReviewInfo } from "@hunk/vcs/review-info";
+import {
+  commitReviewInfo,
+  comparisonReviewInfo,
+  parseReviewCommitCount,
+} from "@hunk/vcs/review-info";
 import {
   HUNK_VCS_DETECTION_BASELINE_PRIORITY,
   type ExtensionVcsAdapter,
@@ -69,6 +76,79 @@ interface JjSourceCapability {
   readFileSource: ExtensionVcsFileSourceReader;
   readFileBytes: ExtensionVcsFileBytesReader;
   sourceCacheKey: string;
+}
+
+/** Query each checkout at its last local operation, not a rebase it hasn't applied yet. */
+function jjEditorRootResolver(
+  input: JjBackedInput,
+  cwd: string,
+  jjExecutable: string,
+  heads: string[],
+) {
+  const descendants = heads.map((id) => `present(${id})::`);
+  const eligible = `@ & ${descendants.join(" & ")}`;
+  // Require every tip, but count intervening commits on either side of a later merge.
+  const paths = `::(${eligible}) & (${descendants.join(" | ")})`;
+
+  return async (path: string, signal: AbortSignal) => {
+    if (!heads.length) return null;
+    const options = { input, cwd, jjExecutable, signal };
+    const listing = await runJjTextAsync({
+      ...options,
+      args: ["--ignore-working-copy", "workspace", "list", "-T", 'if(root, root ++ "\\0")'],
+    });
+    const copies = [...new Set([cwd, ...listing.split("\0").filter(Boolean)])].map((root) => ({
+      root,
+    }));
+
+    return findEditorRoot(cwd, path, copies, async ({ root }, current) => {
+      if (!fs.existsSync(join(root, ".jj"))) return null;
+      const state = await runJjTextAsync({
+        ...options,
+        cwd: root,
+        args: ["--ignore-working-copy", "debug", "working-copy"],
+      });
+      const operation = /^Current operation: OperationId\("([a-f0-9]+)"\)/m.exec(state)?.[1];
+      if (!operation) throw new Error("Could not identify the checked-out Jujutsu operation.");
+
+      const count = parseReviewCommitCount(
+        "Jujutsu",
+        await runJjTextAsync({
+          ...options,
+          cwd: root,
+          args: ["--at-operation", operation, "log", "--count", "-r", current ? eligible : paths],
+        }),
+      );
+      if (!count) return null;
+      return current ? 0 : count - heads.length;
+    });
+  };
+}
+
+/** Pin edit targets even when an aggregate review cannot supply exact file sources. */
+async function resolveJjReview(
+  input: JjBackedInput,
+  repoRoot: string,
+  options: { cwd: string; jjExecutable: string; signal?: AbortSignal },
+) {
+  const { jjExecutable } = options;
+  const revset = (input.kind === "vcs" ? input.range : input.ref) ?? "@";
+  const sourceEndpoints =
+    input.kind === "vcs" && input.rangeEndpoints
+      ? await resolveJjRangeEndpointsAsync(input, input.rangeEndpoints, options)
+      : await resolveJjDiffEndpointsAsync(input, revset, options);
+  const { heads, operationArgs } = sourceEndpoints
+    ? { heads: [sourceEndpoints.newCommitId], operationArgs: [] }
+    : await resolveJjAggregateReview(input, revset, options);
+
+  return {
+    operationArgs,
+    sourceEndpoints,
+    sourceCapability: {
+      ...(sourceEndpoints && createJjSourceCapability(repoRoot, sourceEndpoints, jjExecutable)),
+      resolveEditorRoot: jjEditorRootResolver(input, repoRoot, jjExecutable, heads),
+    },
+  };
 }
 
 /** Include every resolved old-side commit in retained source identity. */
@@ -219,20 +299,15 @@ export function createJjVcsAdapter({ jjExecutable = "jj" }: Readonly<JjVcsAdapte
           }
           const repoRoot = await resolveJjRepoRootAsync(input, { cwd, jjExecutable, signal });
           const repoName = basename(repoRoot);
-          const sourceEndpoints = input.rangeEndpoints
-            ? await resolveJjRangeEndpointsAsync(input, input.rangeEndpoints, {
-                cwd,
-                jjExecutable,
-                signal,
-              })
-            : await resolveJjDiffEndpointsAsync(input, input.range ?? "@", {
-                cwd,
-                jjExecutable,
-                signal,
-              });
-          const sourceCapability = sourceEndpoints
-            ? createJjSourceCapability(repoRoot, sourceEndpoints, jjExecutable)
-            : undefined;
+          const { sourceEndpoints, sourceCapability, operationArgs } = await resolveJjReview(
+            input,
+            repoRoot,
+            {
+              cwd,
+              jjExecutable,
+              signal,
+            },
+          );
           const review = await createJjReviewInfo(
             input,
             sourceEndpoints,
@@ -255,7 +330,7 @@ export function createJjVcsAdapter({ jjExecutable = "jj" }: Readonly<JjVcsAdapte
             title: range ? `${repoName} ${range}` : `${repoName} working copy`,
             patchText: await runJjTextAsync({
               input,
-              args: buildJjDiffArgs(input, pinnedInput),
+              args: [...operationArgs, ...buildJjDiffArgs(input, pinnedInput)],
               cwd,
               jjExecutable,
               signal,
@@ -278,14 +353,15 @@ export function createJjVcsAdapter({ jjExecutable = "jj" }: Readonly<JjVcsAdapte
           const repoRoot = await resolveJjRepoRootAsync(input, { cwd, jjExecutable, signal });
           const repoName = basename(repoRoot);
           const revset = input.ref ?? "@";
-          const sourceEndpoints = await resolveJjDiffEndpointsAsync(input, revset, {
-            cwd,
-            jjExecutable,
-            signal,
-          });
-          const sourceCapability = sourceEndpoints
-            ? createJjSourceCapability(repoRoot, sourceEndpoints, jjExecutable)
-            : undefined;
+          const { sourceEndpoints, sourceCapability, operationArgs } = await resolveJjReview(
+            input,
+            repoRoot,
+            {
+              cwd,
+              jjExecutable,
+              signal,
+            },
+          );
           const commit = sourceEndpoints
             ? (
                 await loadJjReviewCommits(
@@ -305,7 +381,7 @@ export function createJjVcsAdapter({ jjExecutable = "jj" }: Readonly<JjVcsAdapte
             title: `${repoName} show ${revset}`,
             patchText: await runJjTextAsync({
               input,
-              args: buildJjShowArgs(input, sourceEndpoints?.newCommitId),
+              args: [...operationArgs, ...buildJjShowArgs(input, sourceEndpoints?.newCommitId)],
               cwd,
               jjExecutable,
               signal,

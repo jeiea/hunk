@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -100,6 +101,57 @@ afterEach(() => {
 });
 
 describe("direct revision reviews", () => {
+  test("e asks before using an unrelated tree and finds a newly linked checkout", async () => {
+    const cwd = createHistoryRepo();
+    git(cwd, ["branch", "reviewed"]);
+    git(cwd, ["checkout", "--detach", "HEAD^"]);
+    const linked = join(cwd, "linked");
+    const editor = join(cwd, "editor.mjs");
+    const target = join(cwd, "target.txt");
+    writeFileSync(
+      editor,
+      `import { writeFileSync } from "node:fs";
+      writeFileSync(${JSON.stringify(target)}, process.argv[2]);
+      process.exitCode = 1;`,
+    );
+    const session = await harness.launchHunk({
+      args: ["show", "reviewed", "--no-extensions"],
+      cwd,
+      cols: 100,
+      rows: 20,
+      env: { EDITOR: `"${process.execPath}" "${editor}"` },
+    });
+
+    try {
+      await session.waitForText("Second history commit");
+      await harness.ensureKeyboardIsLive(session);
+      await session.press("e");
+      await session.waitForText("Open in current working copy?");
+      await harness.pressAndWaitForSnapshot(
+        session,
+        "n",
+        (text) => !text.includes("Open in current working copy?"),
+      );
+      expect(existsSync(target)).toBe(false);
+
+      await session.press("e");
+      await session.waitForText("Open in current working copy?");
+      await session.press("y");
+      await session.waitForText("Editor exited with status 1.");
+      expect(readFileSync(target, "utf8")).toBe(join(realpathSync(cwd), "history.ts"));
+      rmSync(target);
+
+      git(cwd, ["worktree", "add", linked, "reviewed"]);
+      await session.press("e");
+      await harness.waitForSnapshot(session, () => existsSync(target));
+      expect(readFileSync(target, "utf8")).toBe(join(realpathSync(linked), "history.ts"));
+      await session.press("q");
+      await session.waitForExit();
+    } finally {
+      session.close();
+    }
+  });
+
   test("shows commit information for hunk show", async () => {
     const cwd = createHistoryRepo();
     const session = await harness.launchHunk({

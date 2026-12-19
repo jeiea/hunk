@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { platform, tmpdir } from "node:os";
+import { withTestVcsRefMove } from "../../../test/helpers/vcs-spawn";
 import { isAbsolute, join, resolve } from "node:path";
 import { createGitVcsAdapter, describeGitDiffTitleRange, GitVcsAdapter, statSignature } from ".";
 import type {
@@ -109,6 +110,35 @@ afterEach(() => {
 });
 
 describe("GitVcsAdapter", () => {
+  test("editing a comparison prefers the current tree, then the closest checkout of its pinned head", async () => {
+    const repo = createTempRepo("hunk-git-editor-");
+    const path = "file.txt";
+    writeFileSync(join(repo, path), "base\n");
+    git(repo, "add", path);
+    git(repo, "commit", "-m", "base");
+    writeFileSync(join(repo, path), "review\n");
+    git(repo, "commit", "-am", "review");
+    const result = await gitOperations["working-tree-diff"]!.load(
+      { kind: "vcs", rangeEndpoints: { from: "HEAD^", to: "HEAD" }, staged: false, options: {} },
+      { cwd: repo },
+    );
+    const signal = new AbortController().signal;
+    const siblings = createTempDir("hunk-git-editor-siblings-");
+    const near = join(siblings, "z near");
+    const far = join(siblings, "a far");
+    git(repo, "worktree", "add", "--detach", near);
+    git(repo, "commit", "--allow-empty", "-m", "later");
+    git(repo, "worktree", "add", "--detach", far);
+
+    expect(await result.resolveEditorRoot?.(path, signal)).toBe(repo);
+    git(repo, "checkout", "--detach", "HEAD~2");
+    expect(await result.resolveEditorRoot?.(path, signal)).toBe(near);
+    rmSync(join(near, path));
+    expect(await result.resolveEditorRoot?.(path, signal)).toBe(far);
+    git(far, "checkout", "--detach", "HEAD~2");
+    expect(await result.resolveEditorRoot?.(path, signal)).toBeNull();
+  });
+
   test("uses GitHub-style seven-character object IDs in comparison titles", () => {
     const sha1From = "0123456789abcdef0123456789abcdef01234567";
     const sha1To = "89abcdef0123456789abcdef0123456789abcdef";
@@ -325,9 +355,14 @@ describe("GitVcsAdapter", () => {
       kind: "stash-show",
       options: {},
     } satisfies ExtensionVcsStashShowInput;
-    const stashResult = await GitVcsAdapter.operations["stash-show"]!.load(stashInput, {
-      cwd: repo,
-    });
+    const stashResult = await withTestVcsRefMove(
+      (args) => {
+        if (!args.includes("stash") || !args.includes("show")) return;
+        writeFileSync(join(repo, "file.txt"), "four\n");
+        git(repo, "stash", "push", "-m", "newer stash");
+      },
+      () => GitVcsAdapter.operations["stash-show"]!.load(stashInput, { cwd: repo }),
+    );
 
     expect(stashResult.title).toContain("stash");
     expect(stashResult.patchText).toContain("diff --git a/file.txt b/file.txt");

@@ -1,8 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { platform, tmpdir } from "node:os";
 import { join } from "node:path";
 import { JjVcsAdapter } from ".";
+import { withTestVcsRefMove } from "../../../test/helpers/vcs-spawn";
 import type {
   ExtensionVcsOperations,
   ExtensionVcsShowInput,
@@ -75,6 +84,93 @@ afterEach(() => {
 const jjTest = Bun.which("jj") ? test : test.skip;
 
 describe("JjVcsAdapter", () => {
+  jjTest(
+    "editing a revision follows its descendants across workspaces and breaks ties by path",
+    async () => {
+      const repo = createTempJjRepo("hunk-jj-editor-");
+      const path = "file.txt";
+      writeFileSync(join(repo, path), "base\n");
+      jj(repo, "commit", "-m", "base");
+      writeFileSync(join(repo, path), "review\n");
+      jj(repo, "commit", "-m", "review");
+      const result = await jjOperations["revision-show"]!.load(
+        { kind: "show", ref: "@-", options: {} },
+        { cwd: repo },
+      );
+      const signal = new AbortController().signal;
+      const siblings = createTempDir("hunk-jj-editor-siblings-");
+      const first = join(siblings, "a sibling");
+      const second = join(siblings, "z sibling");
+      jj(repo, "workspace", "add", "--name", "one", "-r", "@-", second);
+      jj(repo, "workspace", "add", "--name", "two", "-r", "@-", first);
+      expect(await result.resolveEditorRoot?.(path, signal)).toBe(repo);
+
+      jj(repo, "new", "@--");
+      expect(await result.resolveEditorRoot?.(path, signal)).toBe(first);
+      jj(first, "new");
+      expect(await result.resolveEditorRoot?.(path, signal)).toBe(second);
+      jj(second, "new", "@--");
+      jj(first, "new", "@---");
+      expect(await result.resolveEditorRoot?.(path, signal)).toBeNull();
+    },
+    JjAdapterIntegrationTestTimeoutMs,
+  );
+
+  jjTest(
+    "editing skips a rebased workspace until its checkout actually includes the change",
+    async () => {
+      const repo = createTempJjRepo("hunk-jj-editor-stale-");
+      const peer = join(createTempDir("hunk-jj-editor-peer-"), "peer");
+      writeFileSync(join(repo, "file"), "base\n");
+      jj(repo, "commit", "-m", "base");
+      jj(repo, "workspace", "add", "-r", "@-", peer);
+      writeFileSync(join(repo, "file"), "reviewed\n");
+      jj(repo, "commit", "-m", "review");
+      jj(repo, "bookmark", "create", "reviewed", "-r", "@-");
+      jj(repo, "new", "@--");
+      const result = await jjOperations["revision-show"]!.load(
+        { kind: "show", ref: "reviewed", options: {} },
+        { cwd: repo },
+      );
+      const signal = new AbortController().signal;
+      jj(repo, "rebase", "-r", "peer@", "-d", "reviewed");
+
+      expect(await result.resolveEditorRoot?.("file", signal)).toBeNull();
+      expect(readFileSync(join(peer, "file"), "utf8").trim()).toBe("base");
+      jj(peer, "workspace", "update-stale");
+      expect(await result.resolveEditorRoot?.("file", signal)).toBe(peer);
+    },
+    JjAdapterIntegrationTestTimeoutMs,
+  );
+
+  jjTest(
+    "editing a merged range counts commits added on either side before the merge",
+    async () => {
+      const repo = createTempJjRepo("hunk-jj-editor-merge-");
+      const siblings = createTempDir("hunk-jj-editor-copies-");
+      const near = join(siblings, "z-near");
+      const far = join(siblings, "a-far");
+      writeFileSync(join(repo, "file"), "base\n");
+      jj(repo, "commit", "-m", "base");
+      writeFileSync(join(repo, "file"), "left\n");
+      jj(repo, "bookmark", "create", "left");
+      jj(repo, "new", "@-");
+      writeFileSync(join(repo, "other"), "right\n");
+      jj(repo, "bookmark", "create", "right");
+      jj(repo, "new", "@-");
+      jj(repo, "workspace", "add", "-r", "left", "-r", "right", near);
+      jj(repo, "workspace", "add", "-r", "left", far);
+      jj(far, "new", "@", "right");
+      const result = await jjOperations["revision-show"]!.load(
+        { kind: "show", ref: "left | right | left-", options: {} },
+        { cwd: repo },
+      );
+
+      expect(await result.resolveEditorRoot?.("file", new AbortController().signal)).toBe(near);
+    },
+    JjAdapterIntegrationTestTimeoutMs,
+  );
+
   jjTest(
     "detects Jujutsu repositories from nested directories",
     () => {
@@ -398,9 +494,17 @@ describe("JjVcsAdapter", () => {
         { kind: "vcs", staged: false, range: revset, options: {} },
         { cwd: repo },
       );
-      const showResult = await JjVcsAdapter.operations["revision-show"]!.load(
-        { kind: "show", ref: revset, options: {} },
-        { cwd: repo },
+      const showResult = await withTestVcsRefMove(
+        (args) => {
+          if (!args.includes("diff")) return;
+          writeFileSync(join(repo, "file.txt"), "three\n");
+          jj(repo, "commit", "-m", "third");
+        },
+        () =>
+          JjVcsAdapter.operations["revision-show"]!.load(
+            { kind: "show", ref: revset, options: {} },
+            { cwd: repo },
+          ),
       );
 
       expect(diffResult.patchText).toContain("diff --git");
@@ -409,6 +513,11 @@ describe("JjVcsAdapter", () => {
       expect(diffResult.sourceCacheKey).toBeUndefined();
       expect(showResult.readFileSource).toBeUndefined();
       expect(showResult.sourceCacheKey).toBeUndefined();
+
+      const signal = new AbortController().signal;
+      expect(await showResult.resolveEditorRoot?.("file.txt", signal)).toBe(repo);
+      jj(repo, "new", "@---");
+      expect(await diffResult.resolveEditorRoot?.("file.txt", signal)).toBeNull();
     },
     JjAdapterIntegrationTestTimeoutMs,
   );

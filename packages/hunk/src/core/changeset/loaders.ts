@@ -267,6 +267,7 @@ async function loadVcsChangeset(
     } satisfies Changeset,
     repoRoot: result.repoRoot,
     review: result.review,
+    resolveEditorRoot: result.resolveEditorRoot,
   };
 }
 
@@ -326,6 +327,7 @@ export async function loadAppBootstrap(
   let changeset: Changeset;
   let repoRoot: string | undefined;
   let review: AppBootstrap["review"];
+  let resolveEditorRoot: AppBootstrap["resolveEditorRoot"];
 
   switch (input.kind) {
     case "vcs":
@@ -339,6 +341,7 @@ export async function loadAppBootstrap(
         changeset = result.changeset;
         repoRoot = result.repoRoot;
         review = result.review;
+        resolveEditorRoot = result.resolveEditorRoot;
       }
       break;
     case "diff":
@@ -362,6 +365,7 @@ export async function loadAppBootstrap(
     input,
     reloadContext: { cwd, repoRoot, initialWatchSignature, vcsCatalog },
     changeset,
+    resolveEditorRoot,
     review,
     ...(review ? { reviewSource: "provider" as const } : {}),
     initialMode: input.options.mode ?? "auto",

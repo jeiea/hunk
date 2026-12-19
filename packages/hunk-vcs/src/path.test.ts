@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { normalizePathForOS, resolveCanonicalPath } from "./path";
+import { findEditorRoot, normalizePathForOS, resolveCanonicalPath } from "./path";
 
 describe("normalizePathForOS", () => {
   test("normalizes Unix-style Windows paths for native subprocess cwd", () => {
@@ -35,6 +35,33 @@ describe("normalizePathForOS", () => {
       expect(normalizePathForOS(path, "darwin")).toBe(path);
     }
   });
+});
+
+test("an alias of the current checkout still outranks an exact sibling", async () => {
+  const root = mkdtempSync(join(tmpdir(), "hunk-editor-alias-"));
+  try {
+    const current = join(root, "current");
+    const alias = join(root, "alias");
+    const sibling = join(root, "sibling");
+    for (const dir of [current, sibling]) {
+      mkdirSync(dir);
+      writeFileSync(join(dir, "file"), "review");
+    }
+    symlinkSync(current, alias, process.platform === "win32" ? "junction" : "dir");
+
+    const selected = await findEditorRoot(
+      current,
+      "file",
+      [
+        { root: alias, head: "later" },
+        { root: sibling, head: "reviewed" },
+      ],
+      async ({ head }) => (head === "reviewed" ? 0 : 1),
+    );
+    expect(selected).toBe(resolveCanonicalPath(current));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 describe("resolveCanonicalPath", () => {

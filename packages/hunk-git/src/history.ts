@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { parseReviewCommitCount } from "@hunk/vcs/review-info";
 import { StringDecoder } from "node:string_decoder";
 import { runAbortableCommand } from "@hunk/vcs/async-process";
 import {
@@ -324,11 +325,7 @@ export async function countGitReviewCommits(revision: string, options: GitHistor
     ["rev-list", "--count", requireRevision(revision)],
     options,
   );
-  const count = Number.parseInt(result.stdout.trim(), 10);
-  if (!Number.isSafeInteger(count) || count < 0) {
-    throw new Error("Git returned an invalid review commit count.");
-  }
-  return count;
+  return parseReviewCommitCount("Git", result.stdout);
 }
 
 /** Return whether traversal filters can omit direct parents from the emitted commit stream. */

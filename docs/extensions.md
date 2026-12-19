@@ -357,8 +357,9 @@ and retires the replaced instance at that explicit ownership boundary.
 
 ### `hunk.apiVersion`
 
-The API generation this Hunk speaks (currently `33`). Branch on it if you want
-one file to support several Hunk versions. Version 33 adds `readBytes` to file-view inputs and
+The API generation this Hunk speaks (currently `34`). Branch on it if you want
+one file to support several Hunk versions. Version 34 adds optional `resolveEditorRoot`
+to VCS patch results. Version 33 adds `readBytes` to file-view inputs and
 optional `readFileBytes` to VCS patch results; version 32 adds `ctx.selection.layout`, the resolved
 split or unified layout; version 31 adds optional read-only workspace status,
 sibling inspection and status review planning; version 30 adds the opaque current review generation
@@ -895,6 +896,12 @@ it when source state outside the patch changes. Omit it when the adapter cannot 
 stable identity and Hunk will invalidate conservatively. Leaving
 `readFileSource` off is fine: Hunk falls back to the content the patch itself carries,
 which renders the same diff with less context available.
+
+`resolveEditorRoot(path, signal)` (API version 34) runs when the user opens a file
+in `$EDITOR`. Use the revision captured at load time and check live working copies
+for the repo-relative path. Resolve to an absolute root, preferring the current
+copy, or `null` to ask before opening in `repoRoot`. Honor cancellation on reload.
+Omit this callback to open files directly as before.
 
 `readFileBytes` (API version 33) is the byte counterpart, for files whose content is
 not text. It takes the same request and answers the same way — bytes, `null` for a

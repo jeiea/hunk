@@ -10,6 +10,7 @@ import {
   resolveSlRepoRootAsync,
   runSlText,
   runSlTextAsync,
+  type SlBackedInput,
 } from "./commands";
 import { describeDiffRange } from "@hunk/vcs/diff-target";
 import { createSlCommitReview, createSlComparisonReview } from "./reviewInfo";
@@ -73,6 +74,28 @@ function statSignature(path: string) {
   return `${path}:${stat.size}:${stat.mtimeMs}:${stat.ino}`;
 }
 
+/** Ask before editing a Sapling revision outside the current checkout's ancestry. */
+function slEditorRootResolver(
+  input: SlBackedInput,
+  cwd: string,
+  slExecutable: string,
+  revision: string,
+) {
+  return async (path: string, signal: AbortSignal) => {
+    const node = await runSlTextAsync({
+      input,
+      cwd,
+      slExecutable,
+      signal,
+      args: ["log", "-r", `${revision} & ancestors(.)`, "--template", "{node}"],
+    });
+    return node.trim() === revision &&
+      fs.statSync(join(cwd, path), { throwIfNoEntry: false })?.isFile()
+      ? cwd
+      : null;
+  };
+}
+
 export interface SaplingVcsAdapterOptions {
   slExecutable?: string;
 }
@@ -126,6 +149,10 @@ export function createSaplingVcsAdapter({
               signal,
             }),
             review,
+            resolveEditorRoot:
+              review?.kind === "comparison"
+                ? slEditorRootResolver(input, repoRoot, slExecutable, review.head)
+                : undefined,
             untrackedPaths: await listSlUntrackedFilesAsync(input, {
               cwd,
               repoRoot,
@@ -174,6 +201,10 @@ export function createSaplingVcsAdapter({
               signal,
             }),
             review,
+            resolveEditorRoot:
+              review?.kind === "commit"
+                ? slEditorRootResolver(input, repoRoot, slExecutable, review.revision)
+                : undefined,
           };
         },
         watchSignature(input, { cwd }) {

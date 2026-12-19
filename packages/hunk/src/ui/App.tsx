@@ -27,7 +27,6 @@ import { experimentalFeatureEnabled, resolveExperimentalDiffFiles } from "../cor
 import { DEFAULT_FILE_GAP, DEFAULT_HUNK_GAP } from "../core/run/reviewGap";
 import { DEFAULT_TAB_WIDTH } from "../core/run/tabWidth";
 import { extractHunk } from "../core/patch/hunk";
-import { isVcsReviewInput } from "../core/vcs";
 import type { AppBootstrap } from "../core/bootstrap";
 import { REVIEW_EMPTY_MESSAGE, REVIEW_FILTER_NO_MATCH_MESSAGE } from "../core/review/emptyState";
 import {
@@ -69,6 +68,7 @@ import { useAppKeyboardShortcuts } from "./hooks/useAppKeyboardShortcuts";
 import { useIntermediateRenderAfterMount } from "./hooks/useIntermediateRenderAfterMount";
 import { useCurrentReviewRefreshController } from "./hooks/useCurrentReviewRefreshController";
 import { useExtensionCommandRunner } from "./hooks/useExtensionCommandRunner";
+import { useEditSelectedFile } from "./hooks/useEditSelectedFile";
 import { useExtensionDialogController } from "./hooks/useExtensionDialogController";
 import { useExtensionEventContextProvider } from "./hooks/useExtensionEventContextProvider";
 import { useExtensionNotifications } from "./hooks/useExtensionNotifications";
@@ -135,7 +135,6 @@ import { HUNK_FILES_PANE_KEY } from "../extensions/extensionIds";
 import { maxFileHeaderStatsWidth } from "./lib/fileHeader";
 import { setMouseCapture } from "./lib/mouseCapture";
 import type { ReviewResumeBinding } from "../app/session/programResumeSession";
-import { openSelectedFileInEditor } from "./lib/openInEditor";
 import { resolveResponsiveLayout, resolveResponsiveViewport } from "./lib/responsive";
 import type { WorkspaceRefreshRequest } from "./currentReviewRefresh";
 import { useActivePaneController } from "./hooks/useActivePaneController";
@@ -1230,39 +1229,16 @@ export function App({
     showNotice: showSessionNotice,
   });
 
-  const triggerEditSelectedFile = useCallback(async () => {
-    const basePath = isVcsReviewInput(bootstrap.input)
-      ? bootstrap.changeset.sourceLabel
-      : undefined;
-    const message = await openSelectedFileInEditor({
-      basePath,
-      file: selectedFile,
-      lineCursor: activeLineCursor,
-      renderer,
-      selectedHunk: review.selectedHunk,
-    });
-
-    if (renderer.isDestroyed) return;
-
-    if (message) {
-      showSessionNotice(message);
-      return;
-    }
-
-    if (canRefreshCurrentInput) {
-      triggerRefreshCurrentInput();
-    }
-  }, [
-    activeLineCursor,
-    bootstrap.changeset.sourceLabel,
-    bootstrap.input.kind,
-    canRefreshCurrentInput,
+  const triggerEditSelectedFile = useEditSelectedFile({
+    bootstrap,
+    createDialogs: createQueuedExtensionDialogs,
+    file: selectedFile,
+    lineCursor: activeLineCursor,
     renderer,
-    review.selectedHunk,
-    selectedFile,
-    showSessionNotice,
-    triggerRefreshCurrentInput,
-  ]);
+    selectedHunk: review.selectedHunk,
+    showNotice: showSessionNotice,
+    refresh: canRefreshCurrentInput ? triggerRefreshCurrentInput : undefined,
+  });
 
   /** Close the agent skill setup overlay. */
   const closeAgentSkill = useCallback(() => {

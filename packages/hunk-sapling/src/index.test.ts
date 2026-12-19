@@ -220,6 +220,9 @@ describe("SaplingVcsAdapter", () => {
       });
 
       expect(showResult.title).toContain("show .");
+      expect(await showResult.resolveEditorRoot?.("file.txt", new AbortController().signal)).toBe(
+        repo,
+      );
       expect(showResult.patchText).toContain("diff --git a/file.txt b/file.txt");
       expect(showResult.review).toMatchObject({
         kind: "commit",

@@ -16,6 +16,7 @@ import {
   resolveGitDiffEndpointsAsync,
   resolveGitMetadata,
   resolveGitRepoRootAsync,
+  runGitCommandAsync,
   runGitTextAsync,
   shouldSkipLargeTrackedDiff,
   type GitBackedInput,
@@ -27,7 +28,8 @@ import {
   openGitHistory,
   planGitHistoryRangeReview,
 } from "./history";
-import { createGitStatusCapability } from "./status";
+import { createGitStatusCapability, parseGitStatusWorktrees } from "./status";
+import { findEditorRoot } from "@hunk/vcs/path";
 import { buildGitMetadataTargets } from "./watchTargets";
 import {
   gitEndpointSourceSpec,
@@ -35,7 +37,11 @@ import {
   readGitFileSource,
   type GitFileSourceSpec,
 } from "./source";
-import { commitReviewInfo, comparisonReviewInfo } from "@hunk/vcs/review-info";
+import {
+  commitReviewInfo,
+  comparisonReviewInfo,
+  parseReviewCommitCount,
+} from "@hunk/vcs/review-info";
 import {
   HUNK_VCS_DETECTION_BASELINE_PRIORITY,
   type ExtensionVcsAdapter,
@@ -45,6 +51,7 @@ import {
   type ExtensionVcsFileBytesReader,
   type ExtensionVcsFileSourceReader,
   type ExtensionVcsFileSourceRequest,
+  type ExtensionVcsPatchResult,
   type ExtensionVcsShowInput,
   type ExtensionVcsWatchPlan,
   type HunkExtensionAPI,
@@ -128,6 +135,7 @@ export function statSignature(path: string) {
 
 /** Exact source reader plus a stable identity for its complete old/new snapshot. */
 interface GitSourceCapability {
+  resolveEditorRoot?: ExtensionVcsPatchResult["resolveEditorRoot"];
   readFileSource: ExtensionVcsFileSourceReader;
   readFileBytes: ExtensionVcsFileBytesReader;
   sourceCacheKey: string;
@@ -216,6 +224,45 @@ async function createGitComparisonReview(
   };
 }
 
+/** Check linked worktree heads at edit time without resolving the reviewed ref again. */
+function gitEditorRootResolver(
+  input: GitBackedInput,
+  cwd: string,
+  gitExecutable: string,
+  revision: string,
+) {
+  return async (path: string, signal: AbortSignal) => {
+    const options = { input, cwd, gitExecutable, signal };
+    const listing = await runGitTextAsync({
+      ...options,
+      args: ["worktree", "list", "--porcelain", "-z"],
+    });
+    const copies = parseGitStatusWorktrees(listing).flatMap(
+      ({ path: root, head, bare, prunable }) =>
+        bare || prunable !== undefined || !head || /^0+$/.test(head) ? [] : [{ root, head }],
+    );
+
+    return findEditorRoot(cwd, path, copies, async ({ head }, current) => {
+      if (head === revision) return 0;
+      if (current) {
+        const result = await runGitCommandAsync({
+          ...options,
+          args: ["merge-base", "--is-ancestor", revision, head],
+          acceptedExitCodes: [0, 1],
+        });
+        return result.exitCode === 0 ? 0 : null;
+      }
+
+      // For distinct tips an empty ancestry path means the revision is not an ancestor.
+      const count = await runGitTextAsync({
+        ...options,
+        args: ["rev-list", "--count", "--ancestry-path", `${revision}..${head}`],
+      });
+      return parseReviewCommitCount("Git", count) || null;
+    });
+  };
+}
+
 /** Build exact source capability data while asynchronously hashing a possible index. */
 async function createGitSourceCapabilityAsync(
   input: GitBackedInput,
@@ -247,6 +294,10 @@ async function createGitSourceCapabilityAsync(
   };
 
   return {
+    resolveEditorRoot:
+      endpoints.new.kind === "git-ref"
+        ? gitEditorRootResolver(input, repoRoot, gitExecutable, endpoints.new.ref)
+        : undefined,
     sourceCacheKey: [
       "git-source-v1",
       gitEndpointCacheKey(endpoints.old, indexCacheKey),
@@ -563,14 +614,13 @@ export function createGitVcsAdapter({
         async load(input, { cwd, signal }) {
           const repoRoot = await resolveGitRepoRootAsync(input, { cwd, gitExecutable, signal });
           const repoName = basename(repoRoot);
-          const { revisionId: _revisionId, ...sourceCapability } =
-            await createGitRevisionSourceCapabilityAsync(
-              input,
-              input.ref ?? "stash@{0}",
-              repoRoot,
-              gitExecutable,
-              signal,
-            );
+          const { revisionId, ...sourceCapability } = await createGitRevisionSourceCapabilityAsync(
+            input,
+            input.ref ?? "stash@{0}",
+            repoRoot,
+            gitExecutable,
+            signal,
+          );
 
           return {
             repoRoot,
@@ -579,7 +629,7 @@ export function createGitVcsAdapter({
             patchText: await runGitTextAsync({
               input,
               args: buildGitStashShowArgs(
-                input,
+                { ...input, ref: revisionId },
                 await resolveGitColorMovedOptionsAsync(input, { cwd, gitExecutable, signal }),
               ),
               cwd,

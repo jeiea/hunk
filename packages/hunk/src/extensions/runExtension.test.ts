@@ -14,10 +14,6 @@ function bundledMetadata(id: string) {
 }
 
 describe("runExtensionFactory", () => {
-  test("advertises file-view byte reads through extension API v33", () => {
-    expect(HUNK_EXTENSION_API_VERSION).toBe(33);
-  });
-
   test("applies a synchronous factory before returning, with nothing to await", () => {
     const registry = createEmptyExtensionRegistry();
     const issues: ExtensionLoadIssue[] = [];
@@ -36,7 +32,7 @@ describe("runExtensionFactory", () => {
     });
 
     expect(pending).toBeUndefined();
-    expect(apiVersion).toBe(HUNK_EXTENSION_API_VERSION);
+    expect(apiVersion).toBe(34);
     expect(issues).toEqual([]);
     expect(registry.extensions.map((extension) => extension.id)).toEqual(["demo"]);
     expect(registry.fileLanguages.map((entry) => entry.matcher)).toEqual([

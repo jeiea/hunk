@@ -94,11 +94,12 @@ describe("Git status porcelain", () => {
       {
         path: "root\n名 \\path",
         branch: "main",
+        head: "abc",
         detached: false,
         bare: false,
         locked: "reason\nline",
       },
-      { path: "gone", detached: true, bare: false, prunable: "missing" },
+      { path: "gone", head: "abc", detached: true, bare: false, prunable: "missing" },
     ]);
     expect(() => parseGitStatusWorktrees("worktree cut\0")).toThrow("truncated");
   });

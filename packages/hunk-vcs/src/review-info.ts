@@ -8,6 +8,16 @@ export interface VcsReviewCommit {
   authoredAt: string;
 }
 
+/** Reject incomplete provider output rather than treating it as an empty revision set. */
+export function parseReviewCommitCount(provider: string, output: string) {
+  const text = output.trim();
+  const count = Number(text);
+  if (!/^\d+$/.test(text) || !Number.isSafeInteger(count)) {
+    throw new Error(`${provider} returned an invalid review commit count.`);
+  }
+  return count;
+}
+
 /** Remove terminal controls and collapse one provider field to a display-safe line. */
 function sanitizeReviewText(value: string) {
   return value

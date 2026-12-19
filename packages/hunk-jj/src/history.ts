@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { parseReviewCommitCount } from "@hunk/vcs/review-info";
 import { StringDecoder } from "node:string_decoder";
 import {
   HunkExtensionUserError,
@@ -215,11 +216,7 @@ export async function countJjReviewCommits(revset: string, options: JjHistoryOpt
     ["log", "-r", requireHistoryRevision(revset), "--count"],
     options,
   );
-  const count = Number.parseInt(output.trim(), 10);
-  if (!Number.isSafeInteger(count) || count < 0) {
-    throw new Error("Jujutsu returned an invalid review commit count.");
-  }
-  return count;
+  return parseReviewCommitCount("Jujutsu", output);
 }
 
 /** Run one cancellable JJ query used while preparing a history range. */
