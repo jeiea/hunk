@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { COMPILE_ENTRYPOINTS } from "./build-bin";
 import { buildWebAssets } from "./build-web";
 import { HUNK_NPM_DIST, HUNK_PACKAGE_ROOT, HUNK_SOURCE_ROOT, REPO_ROOT } from "./package-paths";
 import { productionDefineArgs } from "./production-define";
@@ -80,7 +81,7 @@ const opentuiNativePackages = [
 
 runBun([
   "build",
-  path.join(HUNK_SOURCE_ROOT, "main.tsx"),
+  ...COMPILE_ENTRYPOINTS.map((entrypoint) => path.join(HUNK_SOURCE_ROOT, entrypoint)),
   "--target",
   "bun",
   "--format",
@@ -90,8 +91,6 @@ runBun([
   ...opentuiNativePackages.flatMap((packageName) => ["--external", packageName]),
   "--outdir",
   outdir,
-  "--entry-naming",
-  "main.js",
 ]);
 
 // The daemon in `main.js` serves the browser review page from `dist/npm/web`, beside itself.
